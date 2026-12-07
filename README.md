@@ -15,6 +15,8 @@ npm run dev -- --host 127.0.0.1
 
 工具栏提供旋转、裁剪、删除、插入空白页和撤销／重做。裁剪时可用鼠标或触摸调整八个手柄，选择预设比例和应用范围。裁剪框外的内容仍保留在导出的 PDF 中。「合并 PDF」按工作区顺序合并全部页面。「拆分 PDF」支持固定页数或多个自定义页码组，多份 PDF 会打包成 ZIP。「清空工作区」会移除已导入的文件和编辑历史，保留本机原始 PDF。
 
+「图片合成 PDF」可把多张 JPG、PNG、WebP、GIF、BMP 或 AVIF 按顺序合成一份 PDF。图片默认按添加顺序排列，可在列表中拖动、点上下按钮调整，或对单张图片设置缩放、旋转和适应方式（完整显示／铺满／原始大小）。页面可选 A4、Letter、A3、按图片原始尺寸或自定义宽高，并可设置方向、页边距和默认适应方式。每张图片都会显示按当前设置生成的页面预览。可一键下载 PDF，也可「加入工作区」继续与其他 PDF 一起编辑或合并。把图片直接拖到首页也会打开这个对话框。
+
 ## 构建与验证
 
 ```powershell
@@ -22,6 +24,13 @@ npm run build
 npm run lint
 npm test
 npx playwright install chromium
+npm run test:e2e
+```
+
+`npm test` 是单元测试（Vitest），只验证纯函数和数据逻辑；`npm run test:e2e` 是端到端测试（Playwright），会启动真实浏览器，模拟点击、拖拽、下载等完整用户操作，覆盖从打开页面到导出 PDF 的全流程。若在 Windows 下 Playwright 自带 Chromium 下载失败，可改用本机已安装的 Chrome：
+
+```powershell
+$env:PDF_TEST_BROWSER = "chrome"
 npm run test:e2e
 ```
 

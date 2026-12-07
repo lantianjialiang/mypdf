@@ -1,7 +1,8 @@
 import { useEffect, useRef, useState, type DragEvent, type MouseEvent } from 'react';
-import { AlertCircle, CheckCircle2, Download, FileStack, Merge, Scissors, FileText, FolderOpen, Plus, ShieldCheck, Trash2, X } from 'lucide-react';
+import { AlertCircle, CheckCircle2, Download, FileStack, ImagePlus, Merge, Scissors, FileText, FolderOpen, Plus, ShieldCheck, Trash2, X } from 'lucide-react';
 import { ExportDialog } from './components/ExportDialog';
 import { FileManager } from './components/FileManager';
+import { ImagesToPdfDialog } from './components/ImagesToPdfDialog';
 import type { InsertPosition } from './types';
 import { FileDropZone } from './components/FileDropZone';
 import { Modal } from './components/Modal';
@@ -9,6 +10,7 @@ import { PagePreview } from './components/PagePreview';
 import { ThumbnailList } from './components/ThumbnailList';
 import { Toolbar } from './components/Toolbar';
 import { openPdf, releasePdf } from './lib/pdfjs';
+import { isSupportedImage } from './lib/imagePdf';
 import { useDocStore } from './store/useDocStore';
 
 export default function App() {
@@ -19,8 +21,9 @@ export default function App() {
   const [busy, setBusy] = useState('');
   const [dragging, setDragging] = useState(false);
   const [cropping, setCropping] = useState(false);
-  const [dialog, setDialog] = useState<'export' | 'blank' | 'files' | 'insert' | 'clear' | 'merge' | 'split' | null>(null);
+  const [dialog, setDialog] = useState<'export' | 'blank' | 'files' | 'insert' | 'clear' | 'merge' | 'split' | 'images' | null>(null);
   const [pending, setPending] = useState<File[]>([]);
+  const [pendingImages, setPendingImages] = useState<File[]>([]);
   const [position, setPosition] = useState<InsertPosition>('after');
   const [editingText, setEditingText] = useState(false);
   const [savingInline, setSavingInline] = useState(false);
@@ -107,17 +110,30 @@ export default function App() {
   function queueFiles(files: File[]) {
     if (!files.length || opening.current) return;
     setDialog(null);
+    const images = files.filter(isSupportedImage);
+    const pdfs = files.filter((file) => !isSupportedImage(file));
+    if (images.length) {
+      setPendingImages(images);
+      setDialog('images');
+      if (pdfs.length) setMessage({ text: '图片和 PDF 请分开添加，已打开图片合成。', error: true });
+      return;
+    }
     if (!useDocStore.getState().pages.length) {
       void load(files, 'end');
       return;
     }
-    if (files.some((file) => !/\.pdf$/i.test(file.name) && file.type !== 'application/pdf')) {
+    if (pdfs.some((file) => !/\.pdf$/i.test(file.name) && file.type !== 'application/pdf')) {
       setMessage({ text: '请选择有效的 PDF 文件。', error: true });
       return;
     }
     setPosition('after');
-    setPending(files);
+    setPending(pdfs);
     setDialog('insert');
+  }
+
+  function openImages() {
+    setPendingImages([]);
+    setDialog('images');
   }
 
   function clearWorkspace() {
@@ -163,7 +179,7 @@ export default function App() {
       dragDepth.current = 0;
       if (!blocked) queueFiles(Array.from(event.dataTransfer.files));
     }}>
-    <input hidden ref={fileInput} type="file" accept="application/pdf,.pdf" multiple aria-label="选择本地 PDF"
+    <input hidden ref={fileInput} type="file" accept="application/pdf,.pdf,image/*" multiple aria-label="选择本地 PDF 或图片"
       onChange={(event) => {
         const files = Array.from(event.currentTarget.files ?? []);
         event.currentTarget.value = '';
@@ -181,6 +197,7 @@ export default function App() {
     <div className="workspace-actions">
       <button className="secondary" disabled={blocked} onClick={() => { if (fileCount >= 2) setDialog('merge'); else pick(); }}><Merge size={16} />合并 PDF</button>
       <button className="secondary" disabled={blocked || store.pages.length < 2} onClick={() => setDialog('split')}><Scissors size={16} />拆分 PDF</button>
+      <button className="secondary" disabled={blocked} onClick={openImages}><ImagePlus size={16} />图片合成 PDF</button>
       {page && <button className="secondary clear-workspace" disabled={blocked} onClick={() => setDialog('clear')}><Trash2 size={16} />清空工作区</button>}
     </div>
     <Toolbar blocked={blocked} onText={() => setEditingText(true)} onCrop={() => setCropping(true)} onRemove={() => remove()}
@@ -196,7 +213,7 @@ export default function App() {
           {dirty && <span className="dirty-dot" title="有未导出的修改" aria-label="有未导出的修改" />}
         </div>
         {page ? <PagePreview page={page} cropping={cropping} editingText={editingText} savingInline={savingInline} onInlineSaving={setSavingInline} onTextClose={() => setEditingText(false)} onCancel={() => setCropping(false)} onApplied={() => setCropping(false)} />
-          : <FileDropZone onOpen={pick} busy={!!busy} dragging={dragging} />}
+          : <FileDropZone onOpen={pick} onImages={openImages} busy={!!busy} dragging={dragging} />}
         {dragging && page && <div className="drop-indicator"><Plus size={24} />松开以添加 PDF</div>}
         {busy && <div className="loading-indicator" role="status"><span className="mini-spinner" />{busy}</div>}
       </main>
@@ -215,6 +232,8 @@ export default function App() {
     {(dialog === 'export' || dialog === 'merge' || dialog === 'split') && <ExportDialog intent={dialog} onClose={() => setDialog(null)} onSuccess={(name) => {
       setDialog(null); setMessage({ text: '已下载 ' + name });
     }} />}
+    {dialog === 'images' && <ImagesToPdfDialog initialFiles={pendingImages} onClose={() => { setDialog(null); setPendingImages([]); }}
+      onAddToWorkspace={(file) => { setPendingImages([]); void load([file], 'end'); }} />}
     {dialog === 'files' && <FileManager onClose={() => setDialog(null)} onAdd={pick} onRemove={removeSource} onClear={() => setDialog('clear')} />}
     {dialog === 'clear' && <Modal title="清空工作区" onClose={() => setDialog(null)}>
       <p className="dialog-hint">{dirty ? '所有文件和未导出的修改都将从工作区清除。' : '所有文件将从工作区清除。'}本机的原始 PDF 文件会保留。</p>

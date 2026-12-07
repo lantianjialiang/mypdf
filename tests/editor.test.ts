@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { degrees, PDFDocument } from 'pdf-lib';
 import { cropProportionally, pdfRectToScreenRect, screenRectToPdfRect } from '../src/lib/cropMath';
 import { exportPdf } from '../src/lib/pdfEdit';
+import { layoutImage, pageSizeFor, rotatedSize, MM_TO_PT, PX_TO_PT, type PageOptions } from '../src/lib/imageLayout';
 import { parsePageRange } from '../src/lib/pageRange';
 import { useDocStore } from '../src/store/useDocStore';
 import type { PageState, Rotation } from '../src/types';
@@ -59,6 +60,61 @@ describe('export', () => {
     for (const value of ['', '0', '6', '3-1', '1.5', '1,']) {
       expect(() => parsePageRange(value, 5)).toThrow();
     }
+  });
+});
+
+describe('image layout', () => {
+  const options: PageOptions = {
+    pageSize: 'a4', customWidth: 210, customHeight: 297, orientation: 'auto', margin: 0, fit: 'contain',
+  };
+  const image = { width: 800, height: 400, rotation: 0 as Rotation, scale: 100 };
+  const A4_SHORT = 210 * MM_TO_PT;
+  const A4_LONG = 297 * MM_TO_PT;
+
+  it('picks orientation from the image and swaps rotated dimensions', () => {
+    expect(rotatedSize(800, 400, 90)).toEqual({ width: 400, height: 800 });
+    expect(pageSizeFor(image, options).width).toBeCloseTo(A4_LONG);
+    expect(pageSizeFor(image, options).height).toBeCloseTo(A4_SHORT);
+    expect(pageSizeFor({ ...image, width: 400, height: 800 }, options).width).toBeCloseTo(A4_SHORT);
+    expect(pageSizeFor({ ...image, rotation: 90 }, { ...options, orientation: 'portrait' }).width).toBeCloseTo(A4_SHORT);
+    expect(pageSizeFor(image, { ...options, orientation: 'landscape' }).width).toBeCloseTo(A4_LONG);
+  });
+
+  it('sizes original pages in points and honours custom millimetres', () => {
+    const original = pageSizeFor(image, { ...options, pageSize: 'original' });
+    expect(original.width).toBeCloseTo(800 * PX_TO_PT);
+    expect(original.height).toBeCloseTo(400 * PX_TO_PT);
+    const custom = pageSizeFor(image, { ...options, pageSize: 'custom', customWidth: 100, customHeight: 200 });
+    expect(custom.width).toBeCloseTo(200 * MM_TO_PT);
+    expect(custom.height).toBeCloseTo(100 * MM_TO_PT);
+  });
+
+  it('centers the image inside the margin box for each fit mode', () => {
+    const contain = layoutImage(image, options);
+    expect(contain.width).toBeCloseTo(A4_LONG);
+    expect(contain.height).toBeCloseTo(A4_LONG / 2);
+    expect(contain.x).toBeCloseTo(0);
+    expect(contain.y).toBeCloseTo((A4_SHORT - A4_LONG / 2) / 2);
+    expect(contain.clip).toBe(false);
+
+    const cover = layoutImage(image, { ...options, fit: 'cover' });
+    expect(cover.height).toBeCloseTo(A4_SHORT);
+    expect(cover.width).toBeCloseTo(A4_SHORT * 2);
+    expect(cover.x).toBeCloseTo((A4_LONG - A4_SHORT * 2) / 2);
+    expect(cover.clip).toBe(true);
+
+    const actual = layoutImage(image, { ...options, fit: 'actual' });
+    expect(actual.width).toBeCloseTo(600);
+    expect(actual.height).toBeCloseTo(300);
+  });
+
+  it('applies per-image scale, fit override and margins', () => {
+    expect(layoutImage({ ...image, scale: 50 }, options).width).toBeCloseTo(A4_LONG / 2);
+    expect(layoutImage({ ...image, fit: 'actual' }, options).width).toBeCloseTo(600);
+    const margin = layoutImage({ ...image, fit: 'actual' }, { ...options, margin: 10 });
+    expect(margin.contentWidth).toBeCloseTo(A4_LONG - 20 * MM_TO_PT);
+    expect(margin.x).toBeCloseTo(10 * MM_TO_PT + (margin.contentWidth - 600) / 2);
+    expect(layoutImage({ ...image, scale: 0 }, options).width).toBeCloseTo(A4_LONG);
   });
 });
 

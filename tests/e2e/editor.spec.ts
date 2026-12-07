@@ -1,7 +1,39 @@
 import { expect, test } from '@playwright/test';
 import { readFile } from 'node:fs/promises';
+import { crc32, deflateSync } from 'node:zlib';
 import { degrees, PDFDict, PDFDocument, PDFName, rgb, StandardFonts } from 'pdf-lib';
 import { unzipSync } from 'fflate';
+
+/** 生成一张纯色 PNG，用于图片合成测试。 */
+function png(width: number, height: number, color: [number, number, number]) {
+  const chunk = (type: string, data: Buffer) => {
+    const length = Buffer.alloc(4);
+    length.writeUInt32BE(data.length);
+    const body = Buffer.concat([Buffer.from(type, 'ascii'), data]);
+    const crc = Buffer.alloc(4);
+    crc.writeUInt32BE(crc32(body));
+    return Buffer.concat([length, body, crc]);
+  };
+  const header = Buffer.alloc(13);
+  header.writeUInt32BE(width, 0);
+  header.writeUInt32BE(height, 4);
+  header[8] = 8;
+  header[9] = 2;
+  const raw = Buffer.alloc((width * 3 + 1) * height);
+  for (let y = 0; y < height; y++) {
+    const row = y * (width * 3 + 1);
+    raw[row] = 0;
+    for (let x = 0; x < width; x++) {
+      raw[row + 1 + x * 3] = color[0];
+      raw[row + 2 + x * 3] = color[1];
+      raw[row + 3 + x * 3] = color[2];
+    }
+  }
+  return Buffer.concat([
+    Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]),
+    chunk('IHDR', header), chunk('IDAT', deflateSync(raw)), chunk('IEND', Buffer.alloc(0)),
+  ]);
+}
 
 async function sample() {
   const pdf = await PDFDocument.create();
@@ -283,4 +315,55 @@ test('double-clicks to edit in place, saves on click-away, and cancels with Esca
   await expect(page.getByRole('button', { name: '替换文字：Saved by Enter' })).toBeVisible();
   await page.getByRole('button', { name: '撤销', exact: true }).click();
   await expect(saved).toBeVisible();
+});
+
+test('merges images into a PDF in the chosen order and size', async ({ page }) => {
+  const errors: string[] = [];
+  page.on('pageerror', (error) => errors.push(error.message));
+  await page.goto('/');
+  await page.locator('.welcome').getByRole('button', { name: '图片合成 PDF' }).click();
+  const dialog = page.getByRole('dialog', { name: '图片合成 PDF' });
+  await expect(dialog).toBeVisible();
+  await dialog.locator('input[type=file]').setInputFiles([
+    { name: 'wide.png', mimeType: 'image/png', buffer: png(400, 200, [200, 30, 30]) },
+    { name: 'tall.png', mimeType: 'image/png', buffer: png(200, 400, [30, 60, 200]) },
+  ]);
+  await expect(dialog.locator('.image-row')).toHaveCount(2);
+  await expect(dialog.locator('.image-row').first().locator('strong')).toHaveText('wide.png');
+
+  // 人工调整顺序：把第二张移到最前。
+  await dialog.getByRole('button', { name: '上移 tall.png' }).click();
+  await expect(dialog.locator('.image-row').first().locator('strong')).toHaveText('tall.png');
+
+  // 调整单张大小：把第一张缩放到 50%。
+  await dialog.locator('.image-row').first().getByLabel('缩放').fill('50');
+  await dialog.getByLabel('文件名').fill('merged.pdf');
+
+  const download = page.waitForEvent('download', { timeout: 15000 });
+  await dialog.getByRole('button', { name: '下载 PDF' }).click();
+  const result = await download;
+  expect(result.suggestedFilename()).toBe('merged.pdf');
+  const pdf = await PDFDocument.load(await readFile((await result.path())!));
+  expect(pdf.getPageCount()).toBe(2);
+  // 第一页是竖图，方向自动取纵向；第二页是横图，取横向。
+  const first = pdf.getPage(0).getSize();
+  const second = pdf.getPage(1).getSize();
+  expect(first.height).toBeGreaterThan(first.width);
+  expect(second.width).toBeGreaterThan(second.height);
+  expect(errors).toEqual([]);
+});
+
+test('adds a generated image PDF to the workspace for further editing', async ({ page }) => {
+  await page.goto('/');
+  await page.locator('.welcome').getByRole('button', { name: '图片合成 PDF' }).click();
+  const dialog = page.getByRole('dialog', { name: '图片合成 PDF' });
+  await dialog.locator('input[type=file]').setInputFiles([
+    { name: 'a.png', mimeType: 'image/png', buffer: png(300, 300, [10, 160, 60]) },
+  ]);
+  await dialog.getByLabel('页面尺寸').selectOption('original');
+  await dialog.getByRole('button', { name: '加入工作区' }).click();
+  await expect(page.getByRole('button', { name: '第 1 页', exact: true })).toBeVisible();
+  await expect(page.locator('.file-title')).toHaveText('a.pdf');
+  const size = await page.locator('.paper canvas').evaluate((canvas: HTMLCanvasElement) => canvas.width / canvas.height);
+  expect(size).toBeCloseTo(1, 1);
 });
