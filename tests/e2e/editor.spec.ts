@@ -47,6 +47,43 @@ async function sample() {
   return { name: 'sample.pdf', mimeType: 'application/pdf', buffer: Buffer.from(await pdf.save()) };
 }
 
+test('removes PDF encryption locally and opens the downloaded copy', async ({ page }) => {
+  await page.goto('/');
+  await page.getByRole('button', { name: '移除 PDF 密码' }).click();
+  const dialog = page.getByRole('dialog', { name: '移除 PDF 密码' });
+  const file = dialog.getByLabel('PDF 文件');
+  const password = dialog.getByLabel('PDF 密码', { exact: true });
+  const submit = dialog.getByRole('button', { name: '下载无密码 PDF' });
+
+  await file.setInputFiles(await sample());
+  await submit.click();
+  await expect(dialog.getByRole('alert')).toContainText('此 PDF 未加密');
+
+  await file.setInputFiles('tests/e2e/fixtures/password-protected.pdf');
+  await submit.click();
+  await expect(dialog.getByRole('alert')).toHaveText('请输入此 PDF 的密码。');
+  await password.fill('wrong-password');
+  await submit.click();
+  await expect(dialog.getByRole('alert')).toHaveText('PDF 密码不正确。');
+
+  await password.fill('fixture-password');
+  const downloaded = page.waitForEvent('download');
+  await submit.click();
+  const result = await downloaded;
+  expect(result.suggestedFilename()).toBe('password-protected-无密码.pdf');
+  const bytes = await readFile((await result.path())!);
+  const pdf = await PDFDocument.load(bytes);
+  expect(pdf.getTitle()).toBe('Encrypted fixture');
+  expect(pdf.getPages().map((pdfPage) => pdfPage.getSize())).toEqual([{ width: 320, height: 480 }]);
+
+  await page.getByLabel('选择本地 PDF 或图片').setInputFiles({
+    name: result.suggestedFilename(), mimeType: 'application/pdf', buffer: bytes,
+  });
+  await expect(page.getByRole('button', { name: '第 1 页', exact: true })).toBeVisible();
+  await page.getByRole('button', { name: '编辑文字', exact: true }).click();
+  await expect(page.getByRole('button', { name: '替换文字：PDF password removal fixture' })).toBeVisible();
+});
+
 test('opens, edits, reorders and downloads a PDF locally', async ({ page }) => {
   const external: string[] = [];
   const errors: string[] = [];

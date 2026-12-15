@@ -233,7 +233,7 @@ progress { width: 100%; accent-color: var(--accent); }
 div.canvas-message { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 9px; background: #fff3f6e8; }
 @media (max-width: 500px) { .file-count svg { display: none; } }
 
-.workspace-actions { display: flex; align-items: center; gap: 8px; flex: none; padding: 7px 24px; border-bottom: 1px solid var(--line); }
+.workspace-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; flex: none; padding: 7px 24px; border-bottom: 1px solid var(--line); }
 .workspace-actions .secondary { min-height: 32px; font-size: 12px; }
 .clear-workspace { margin-left: auto; }
 @media (max-width: 500px) {

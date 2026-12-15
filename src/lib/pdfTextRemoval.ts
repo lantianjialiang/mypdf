@@ -1,6 +1,6 @@
 import type { WrappedPdfiumModule } from '@embedpdf/pdfium';
 import type { PageState, TextPatch } from '../types';
-import { withPdfiumDocument } from './pdfium';
+import { savePdfiumCopy, withPdfiumDocument } from './pdfium';
 const normalize = (text: string) => text.normalize('NFC').replace(/\s+/g, '');
 
 function editPage(engine: WrappedPdfiumModule, page: number, patches: TextPatch[]) {
@@ -86,8 +86,6 @@ function editPage(engine: WrappedPdfiumModule, page: number, patches: TextPatch[
 
 export async function applyPdfTextEdits(bytes: Uint8Array, pages: PageState[]) {
   return withPdfiumDocument(bytes, (engine, doc) => {
-    const { pdfium } = engine;
-    const { malloc, free } = pdfium.wasmExports;
     let changed = false;
     const native = new Map<string, Map<string, number>>();
     for (const entry of pages) {
@@ -102,24 +100,6 @@ export async function applyPdfTextEdits(bytes: Uint8Array, pages: PageState[]) {
         engine.FPDF_ClosePage(page);
       }
     }
-    if (!changed) return { bytes, native };
-    const writer = engine.PDFiumExt_OpenFileWriter();
-    if (!writer) throw new Error('无法创建文字导出文件。');
-    try {
-      if (!engine.PDFiumExt_SaveAsCopy(doc, writer)) throw new Error('无法导出修改后的文字。');
-      const length = engine.PDFiumExt_GetFileWriterSize(writer);
-      const buffer = malloc(length);
-      if (!buffer) throw new Error('内存不足，无法保存文字修改。');
-      try {
-        if (engine.PDFiumExt_GetFileWriterData(writer, buffer, length) !== length) {
-          throw new Error('无法读取修改后的 PDF。');
-        }
-        return { bytes: pdfium.HEAPU8.slice(buffer, buffer + length), native };
-      } finally {
-        free(buffer);
-      }
-    } finally {
-      engine.PDFiumExt_CloseFileWriter(writer);
-    }
+    return { bytes: changed ? savePdfiumCopy(engine, doc) : bytes, native };
   });
 }

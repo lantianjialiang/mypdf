@@ -46,7 +46,7 @@ export async function openPdf(file: File): Promise<{ source: SourceFile; pages: 
   } catch (error) {
     await task.destroy().catch(() => undefined);
     if (error instanceof Error && (error.name === 'PasswordException' || error.message === 'PasswordException')) {
-      throw new Error('暂不支持加密 PDF 文件。');
+      throw new Error('此 PDF 已加密。请先使用「移除 PDF 密码」，再打开下载的文件。');
     }
     throw new Error('无法读取此 PDF，文件可能已损坏。');
   }

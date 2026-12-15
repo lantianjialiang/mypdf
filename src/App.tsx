@@ -1,8 +1,9 @@
 import { useEffect, useRef, useState, type DragEvent, type MouseEvent } from 'react';
-import { AlertCircle, CheckCircle2, Download, FileStack, ImagePlus, Merge, Scissors, FileText, FolderOpen, Plus, ShieldCheck, Trash2, X } from 'lucide-react';
+import { AlertCircle, CheckCircle2, Download, FileStack, ImagePlus, LockOpen, Merge, Scissors, FileText, FolderOpen, Plus, ShieldCheck, Trash2, X } from 'lucide-react';
 import { ExportDialog } from './components/ExportDialog';
 import { FileManager } from './components/FileManager';
 import { ImagesToPdfDialog } from './components/ImagesToPdfDialog';
+import { RemovePdfPasswordDialog } from './components/RemovePdfPasswordDialog';
 import type { InsertPosition } from './types';
 import { FileDropZone } from './components/FileDropZone';
 import { Modal } from './components/Modal';
@@ -21,7 +22,7 @@ export default function App() {
   const [busy, setBusy] = useState('');
   const [dragging, setDragging] = useState(false);
   const [cropping, setCropping] = useState(false);
-  const [dialog, setDialog] = useState<'export' | 'blank' | 'files' | 'insert' | 'clear' | 'merge' | 'split' | 'images' | null>(null);
+  const [dialog, setDialog] = useState<'export' | 'blank' | 'files' | 'insert' | 'clear' | 'merge' | 'split' | 'images' | 'unlock' | null>(null);
   const [pending, setPending] = useState<File[]>([]);
   const [pendingImages, setPendingImages] = useState<File[]>([]);
   const [position, setPosition] = useState<InsertPosition>('after');
@@ -198,6 +199,7 @@ export default function App() {
       <button className="secondary" disabled={blocked} onClick={() => { if (fileCount >= 2) setDialog('merge'); else pick(); }}><Merge size={16} />合并 PDF</button>
       <button className="secondary" disabled={blocked || store.pages.length < 2} onClick={() => setDialog('split')}><Scissors size={16} />拆分 PDF</button>
       <button className="secondary" disabled={blocked} onClick={openImages}><ImagePlus size={16} />图片合成 PDF</button>
+      <button className="secondary" disabled={blocked} onClick={() => { setMessage(null); setDialog('unlock'); }}><LockOpen size={16} />移除 PDF 密码</button>
       {page && <button className="secondary clear-workspace" disabled={blocked} onClick={() => setDialog('clear')}><Trash2 size={16} />清空工作区</button>}
     </div>
     <Toolbar blocked={blocked} onText={() => setEditingText(true)} onCrop={() => setCropping(true)} onRemove={() => remove()}
@@ -234,6 +236,9 @@ export default function App() {
     }} />}
     {dialog === 'images' && <ImagesToPdfDialog initialFiles={pendingImages} onClose={() => { setDialog(null); setPendingImages([]); }}
       onAddToWorkspace={(file) => { setPendingImages([]); void load([file], 'end'); }} />}
+    {dialog === 'unlock' && <RemovePdfPasswordDialog onClose={() => setDialog(null)} onSuccess={(name) => {
+      setDialog(null); setMessage({ text: '已下载 ' + name });
+    }} />}
     {dialog === 'files' && <FileManager onClose={() => setDialog(null)} onAdd={pick} onRemove={removeSource} onClear={() => setDialog('clear')} />}
     {dialog === 'clear' && <Modal title="清空工作区" onClose={() => setDialog(null)}>
       <p className="dialog-hint">{dirty ? '所有文件和未导出的修改都将从工作区清除。' : '所有文件将从工作区清除。'}本机的原始 PDF 文件会保留。</p>
