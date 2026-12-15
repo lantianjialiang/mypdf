@@ -47,4 +47,14 @@ npm run test:e2e
 
 ## 部署到 GitHub Pages
 
-在 GitHub 仓库的 **Settings → Pages → Build and deployment** 下，将 **Source** 设置为 **GitHub Actions**。推送到 `main` 后，工作流会运行代码检查、单元测试和构建，并发布 `dist/`。也可以在 **Actions** 页面手动运行 **Deploy to GitHub Pages**。站点地址见部署结果。
+首次部署时，在 [Settings → Pages](https://github.com/lantianjialiang/mypdf/settings/pages) 的 **Build and deployment** 下，将 **Source** 设置为 **GitHub Actions**。
+
+把要发布的改动提交到本地 `main` 后，在项目根目录运行下面的命令。
+
+```powershell
+npm run deploy:pages
+```
+
+脚本会把本地 `main` 推送到 `origin/main`。[Deploy to GitHub Pages](https://github.com/lantianjialiang/mypdf/actions/workflows/pages.yml) 工作流会运行代码检查、单元测试和构建，成功后发布 `dist/`。
+
+如果 Git 显示 `Everything up-to-date`，可在同一个 Actions 页面点击 **Run workflow**，选择 `main` 后运行。部署成功后可从工作流运行记录打开站点。
